@@ -9620,19 +9620,20 @@
     var curData  = SYS_SALES_ITEMS.map(function(it){ return _sysPeriodTotal(fromY, fromM, toY, toM, it.key, srcFilter); });
     var prevData = SYS_SALES_ITEMS.map(function(it){ return _sysPeriodTotal(prevFromY, fromM, prevToY, toM, it.key, srcFilter); });
 
+    // 막대·범례 순서: 비교 연도(왼쪽) → 현재 연도(오른쪽) — 사운드 월별 누계 차트와 동일 배치
     var datasets = [{
-      label: periodLabel,
-      data: curData,
-      backgroundColor: '#7c3aedcc',
-      borderColor: '#7c3aed',
-      borderWidth: 1
-    }, {
       label: cmpDatasetLabel,
       data: prevData,
       backgroundColor: '#7c3aed30',
       borderColor: '#7c3aed70',
       borderWidth: 1,
       borderDash: [4, 4]
+    }, {
+      label: periodLabel,
+      data: curData,
+      backgroundColor: '#7c3aedcc',
+      borderColor: '#7c3aed',
+      borderWidth: 1
     }];
 
     _sysCumulChart = new Chart(ctx, {
