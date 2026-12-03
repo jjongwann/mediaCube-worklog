@@ -9,7 +9,7 @@ const ACCOUNTS = [
   { username: 'info',         email: 'info@mediacube.com',         password: 'media6134' },
   { username: 'soundsupport', email: 'soundsupport@mediacube.com', password: 'media9912' },
   { username: 'webmaster20',  email: 'webmaster20@mediacube.com',  password: 'media2953' },
-  { username: 'soundstore',   email: 'soundstore@mediacube.com',   password: 'media3042' },
+  { username: 'soundstore',   email: 'soundstore@mediacube.com',   password: '(2026-12 변경 — Supabase Auth 에서 관리)' },
   { username: 'soundsales',   email: 'soundsales@mediacube.com',   password: 'media1285' },
   { username: 'developer',    email: 'developer@mediacube.com',    password: 'mediacube8408' },
   // 시스템 사업부
