@@ -18911,7 +18911,7 @@ window.__mq = (function(){
     // 컬럼 폭 (Annual: A~J 10칸, Invoice: A~I 9칸 · 참조 양식 매칭)
     var colWidths = isInvoice
       ? [9, 32, 13, 8, 8, 10.25, 15, 14, 15]           // Invoice 9열 (A 확대 · 합계 금액은 명시적 개행)
-      : [5.13, 35, 15.13, 6, 9, 10.25, 13, 13, 15];  // Annual 9열 — E열 9: 상단 라벨 '등록번호' 4자 한 줄 수용
+      : [5.13, 31.5, 15.13, 6, 12.5, 10.25, 13, 13, 15];  // Annual 9열 — E열 12.5: '업태 / 업종' 라벨 한 줄 수용 (B열 -3.5 보정 → G열 앞 폭 합 불변 = 도장 x좌표·인쇄 배율 유지)
     colWidths.forEach(function(w,i){ ws.getColumn(i+1).width = w; });
     // 행 높이 (헤더/제목/상단폼 영역만 사전 지정 · 데이터 행 높이는 렌더 중 동적 결정)
     ws.getRow(1).height = 42; ws.getRow(2).height = 20;
@@ -18972,15 +18972,15 @@ window.__mq = (function(){
       var invTel = (r.sender_tel||'') + '   Fax : ' + (r.sender_fax||'');
       _mkR(8, 'Tel', invTel);
     } else {
-      var bizItemLabel = '업종';
+      // Annual 우측: PDF 폼과 동일 7행 — 업태/업종·Tel/FAX 를 조합 행으로 묶어 담당자 행 확보
       var R = [
         ['E3','등록번호','F3:I3', r.sender_reg_no||''],
         ['E4','상호명',  'F4:I4', r.sender_company||''],
         ['E5','대표자',  'F5:I5', (r.sender_ceo||'') ? (_ceoDisp(r.sender_ceo) + '     (인)') : '(인)'],
         ['E6','소재지',  'F6:I6', r.sender_address||''],
-        ['E7','업태',    'F7:I7', r.sender_biz_type||''],
-        ['E8',bizItemLabel,'F8:I8', r.sender_biz_item||''],
-        ['E9','Tel',     'F9:I9', r.sender_tel||'']
+        ['E7','업태 / 업종','F7:I7', (r.sender_biz_type||'') + '   /   ' + (r.sender_biz_item||'')],
+        ['E8','Tel / FAX','F8:I8', (r.sender_tel||'') + '   /   ' + (r.sender_fax||'')],
+        ['E9','담당자',  'F9:I9', r.sender_person||'']
       ];
       R.forEach(function(row){
         set(ws, row[0], row[1], leftLbl);
@@ -19036,7 +19036,7 @@ window.__mq = (function(){
       var rr = dataStart + ri;
       if (row.type === 'group') {
         // 그룹 라벨 병합 폭(B:D) 기준 줄 수 계산 — 긴 라벨 잘림 방지
-        ws.getRow(rr).height = Math.max(32, 14 + _MQ_XL.estimateLines(row.label, 35+15.13+6) * 17);
+        ws.getRow(rr).height = Math.max(32, 14 + _MQ_XL.estimateLines(row.label, 31.5+15.13+6) * 17);
         // 그룹 헤더: NO + 병합된 label (B:D = 품목/코드/규격)
         set(ws, ws.getRow(rr).getCell(1).address, row.no, { font:F(10,true), align:A.center });
         ws.mergeCells('B'+rr+':D'+rr);
@@ -19055,13 +19055,13 @@ window.__mq = (function(){
       // Invoice 는 부모/자식 개념 없음 · Annual 만 parent 병합 적용
       var isParent = !isInvoice && String(row.no).indexOf('-') === -1 && row.no !== '';
       // 동적 행 높이: 품목 · 규격 · 코드 텍스트 길이 기반
-      // Annual 컬럼 폭 A=5.13, B(품목)=35, C(코드)=15.13, D(규격)=6
+      // Annual 컬럼 폭 A=5.13, B(품목)=31.5, C(코드)=15.13, D(규격)=6
       var _lines;
       if (isParent) {
-        _lines = _MQ_XL.estimateLines(it.item, 35+15.13+6);
+        _lines = _MQ_XL.estimateLines(it.item, 31.5+15.13+6);
       } else {
         _lines = Math.max(
-          _MQ_XL.estimateLines(it.item, 35),
+          _MQ_XL.estimateLines(it.item, 31.5),
           _MQ_XL.estimateLines(it.code, 15.13),
           _MQ_XL.estimateLines(it.spec, 6)
         );
