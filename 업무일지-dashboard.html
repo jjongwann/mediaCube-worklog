@@ -15775,6 +15775,7 @@ window.__mq = (function(){
   var _state = {
     rows: [], loaded: false,
     view: 'list',
+    page: 1, pageSize: 50, // 목록 페이지네이션 (pageSize 0 = 전체 보기)
     editingId: null, viewingId: null,
     // 폼용 임시 편집 데이터
     form: null, // { doc_type, sub_type, ...fields, items:[], attachments:[], pendingFiles:[] }
@@ -17053,8 +17054,9 @@ window.__mq = (function(){
   // ────────────────────────────────────────────────────────────
   // 필터
   // ────────────────────────────────────────────────────────────
-  function _setFilter(k, v){ _state.filter[k] = v; _renderList(); }
+  function _setFilter(k, v){ _state.filter[k] = v; _state.page = 1; _renderList(); }
   function _clearFilter(){
+    _state.page = 1;
     _state.filter = { q:'', docType:'all', subType:'all', status:'all', receiver:'all', dateField:'doc_date', dateFrom:'', dateTo:'', noTaxDate:false };
     ['mq-search-inp','mq-fil-doctype','mq-fil-subtype','mq-fil-status','mq-fil-receiver'].forEach(function(id){
       var el=document.getElementById(id); if (!el) return;
@@ -17073,6 +17075,7 @@ window.__mq = (function(){
   // 세금계산서 발행일 미입력 건만 보기 (토글)
   function _toggleNoTaxDate(){
     _state.filter.noTaxDate = !_state.filter.noTaxDate;
+    _state.page = 1;
     var nt = document.getElementById('mq-fil-notax');
     if (nt) nt.classList.toggle('active', !!_state.filter.noTaxDate);
     _renderList();
@@ -17162,17 +17165,58 @@ window.__mq = (function(){
     if (!_state.loaded) { wrap.innerHTML = '<div style="text-align:center;padding:40px;color:#94a3b8;font-size:13px">불러오는 중...</div>'; return; }
     _syncReceiverOptions();
     var rows = _applyFilter(_state.rows);
+    // ── 페이지네이션 (클라이언트 측 · 필터 결과 기준) ──
+    var size = _state.pageSize;                      // 0 = 전체 보기
+    var totalPages = size ? Math.max(1, Math.ceil(rows.length / size)) : 1;
+    if (_state.page > totalPages) _state.page = totalPages;
+    if (_state.page < 1) _state.page = 1;
+    var offset = size ? (_state.page - 1) * size : 0;
+    var pageRows = size ? rows.slice(offset, offset + size) : rows;
+    // 상단 우측: 표시 건수 선택 · 좌측: 총 건수(+현재 범위)
+    var sizeOpts = [[50,'50개씩 보기'],[100,'100개씩 보기'],[200,'200개씩 보기'],[0,'전체 보기']].map(function(o){
+      return '<option value="'+o[0]+'"'+(_state.pageSize===o[0]?' selected':'')+'>'+o[1]+'</option>';
+    }).join('');
+    var toolbar = '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin:2px 0 8px">'
+      + '<span style="font-size:12px;color:#64748b;font-weight:600">총 '+rows.length+'건'
+      + (size && rows.length > size ? ' <span style="color:#94a3b8">· '+(offset+1)+'–'+(offset+pageRows.length)+' 표시</span>' : '')
+      + '</span>'
+      + '<select class="mq-sel" style="padding:4px 10px;font-size:12px" title="페이지당 표시 건수" onchange="window.__mq._setPageSize(this.value)">'+sizeOpts+'</select>'
+      + '</div>';
     var header = '<div class="mq-row mq-row-header">'
       + '<div>NO</div><div>종류</div><div>번호</div><div>제목</div><div>수신처</div><div>DATE</div><div>발행일</div><div>상태</div><div>등록일</div><div style="text-align:center">액션</div>'
       + '</div>';
     if (!rows.length) {
-      wrap.innerHTML = header + '<div style="text-align:center;padding:60px 20px;color:#94a3b8;font-size:13px">'+(_state.rows.length===0?'등록된 견적서가 없습니다. 상단의 <b>+ 새 견적서</b>로 시작해주세요.':'검색 결과가 없습니다.')+'</div>';
+      wrap.innerHTML = toolbar + header + '<div style="text-align:center;padding:60px 20px;color:#94a3b8;font-size:13px">'+(_state.rows.length===0?'등록된 견적서가 없습니다. 상단의 <b>+ 새 견적서</b>로 시작해주세요.':'검색 결과가 없습니다.')+'</div>';
       return;
     }
-    var html = header + rows.map(function(r, idx){
+    // 하단 페이지 버튼 (페이지 2개 이상일 때만)
+    var pager = '';
+    if (size && totalPages > 1) {
+      var p = _state.page;
+      var pbtn = function(label, page, disabled, active){
+        if (disabled) return '<span style="padding:5px 11px;border:1px solid #e2e8f0;border-radius:7px;font-size:12px;color:#cbd5e1;background:#f8fafc">'+label+'</span>';
+        return '<button type="button" style="padding:5px 11px;border:1px solid '+(active?'#2563eb':'#e2e8f0')+';border-radius:7px;font-size:12px;font-weight:'+(active?'800':'600')+';color:'+(active?'#fff':'#475569')+';background:'+(active?'#2563eb':'#fff')+';cursor:pointer;font-family:inherit" onclick="window.__mq._setPage('+page+')">'+label+'</button>';
+      };
+      var nums = [];
+      if (totalPages <= 7) { for (var pi=1; pi<=totalPages; pi++) nums.push(pi); }
+      else {
+        nums.push(1);
+        var lo = Math.max(2, p-1), hi = Math.min(totalPages-1, p+1);
+        if (lo > 2) nums.push('…');
+        for (var pj=lo; pj<=hi; pj++) nums.push(pj);
+        if (hi < totalPages-1) nums.push('…');
+        nums.push(totalPages);
+      }
+      pager = '<div style="display:flex;justify-content:center;align-items:center;gap:6px;padding:16px 0 6px">'
+        + pbtn('이전', p-1, p<=1)
+        + nums.map(function(n){ return n==='…' ? '<span style="color:#94a3b8;font-size:12px;padding:0 2px">…</span>' : pbtn(String(n), n, false, n===p); }).join('')
+        + pbtn('다음', p+1, p>=totalPages)
+        + '</div>';
+    }
+    var html = toolbar + header + pageRows.map(function(r, idx){
       var subLbl = (r.doc_type==='needle' || r.doc_type==='annual') ? ({ott:'OTT',ad:'광고',movie:'영화'}[r.sub_type]||'') : '';
       return '<div class="mq-row" onclick="window.__mq._showDetail(\''+_esc(r.id)+'\')">'
-        + '<div>'+(idx+1)+'</div>'
+        + '<div>'+(offset+idx+1)+'</div>'
         + '<div><span class="mq-chip '+_typeClass(r)+'">'+(r.doc_type==='needle'?'Needle':r.doc_type==='annual'?'Annual':'거래명세서')+'</span>'+(subLbl?'<span class="mq-sub">'+_esc(subLbl)+'</span>':'')+'</div>'
         + '<div style="font-family:monospace;color:#64748b">'+_esc(r.quote_no||'-')+'</div>'
         + '<div style="font-weight:700;color:#0f172a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+_esc(r.doc_title||'무제')+'</div>'
@@ -17183,8 +17227,21 @@ window.__mq = (function(){
         + '<div style="color:#94a3b8;font-size:11px">'+_esc((r.created_at||'').slice(0,10))+'</div>'
         + '<div style="text-align:center">' + (!_mqCanModify(r) ? '' : '<button class="mq-row-act" title="수정" onclick="event.stopPropagation();window.__mq._showForm(\''+_esc(r.id)+'\')"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg></button> <button class="mq-row-act" title="삭제" onclick="event.stopPropagation();window.__mq._deleteById(\''+_esc(r.id)+'\')"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>') + '</div>'
       + '</div>';
-    }).join('');
+    }).join('') + pager;
     wrap.innerHTML = html;
+  }
+  // 페이지당 표시 건수 변경 (0 = 전체 보기) — 1페이지로 복귀
+  function _setPageSize(v){
+    _state.pageSize = parseInt(v, 10) || 0;
+    _state.page = 1;
+    _renderList();
+  }
+  // 페이지 이동 + 목록 스크롤 최상단
+  function _setPage(p){
+    _state.page = p;
+    _renderList();
+    var lw = document.getElementById('mq-list-wrap');
+    if (lw) lw.scrollTop = 0;
   }
 
   // ────────────────────────────────────────────────────────────
@@ -19349,6 +19406,7 @@ window.__mq = (function(){
     openEntry: openEntry, closeEntry: closeEntry, _pickEntry: _pickEntry,
     _showList: _showList, _showForm: _showForm, _showDetail: _showDetail,
     _setFilter: _setFilter, _clearFilter: _clearFilter, _toggleNoTaxDate: _toggleNoTaxDate,
+    _setPage: _setPage, _setPageSize: _setPageSize,
     _setFormField: _setFormField, _setItemField: _setItemField,
     _addItem: _addItem, _addGroup: _addGroup, _addManySongs: _addManySongs, _setGroupLabel: _setGroupLabel, _removeItem: _removeItem, _copyTitleToFirstItem: _copyTitleToFirstItem,
     _toggleRowSelect: _toggleRowSelect, _toggleAllSelect: _toggleAllSelect, _clearSelection: _clearSelection, _deleteSelected: _deleteSelected, _addSongToSelected: _addSongToSelected,
