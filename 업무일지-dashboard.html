@@ -13811,7 +13811,10 @@
         <div id="vendor-menu-title" style="font-size:16px;font-weight:800;margin-top:2px;letter-spacing:-0.3px">거래처별 매출 분석</div>
         <div id="vendor-menu-subtitle" style="font-size:11px;color:#cbd5e1;margin-top:3px">분석할 카테고리를 선택하세요</div>
       </div>
-      <button onclick="__vendor.closeMenu()" style="background:rgba(255,255,255,0.15);border:none;color:#fff;cursor:pointer;font-size:18px;width:32px;height:32px;border-radius:8px;display:flex;align-items:center;justify-content:center;transition:background .15s" onmouseover="this.style.background='rgba(255,255,255,0.28)'" onmouseout="this.style.background='rgba(255,255,255,0.15)'">×</button>
+      <div style="display:flex;align-items:center;gap:8px">
+        <button id="vendor-menu-export-btn" onclick="__vendor.exportVendorListExcel()" title="사운드 전 카테고리의 거래처 목록을 엑셀로 다운로드" style="display:none;background:rgba(255,255,255,0.15);border:1px solid rgba(255,255,255,0.3);color:#fff;cursor:pointer;font-size:12px;font-weight:700;padding:7px 13px;height:32px;border-radius:8px;align-items:center;gap:6px;font-family:inherit;transition:background .15s" onmouseover="this.style.background='rgba(255,255,255,0.28)'" onmouseout="this.style.background='rgba(255,255,255,0.15)'"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>엑셀 출력</button>
+        <button onclick="__vendor.closeMenu()" style="background:rgba(255,255,255,0.15);border:none;color:#fff;cursor:pointer;font-size:18px;width:32px;height:32px;border-radius:8px;display:flex;align-items:center;justify-content:center;transition:background .15s" onmouseover="this.style.background='rgba(255,255,255,0.28)'" onmouseout="this.style.background='rgba(255,255,255,0.15)'">×</button>
+      </div>
     </div>
     <!-- 사운드 사업부 카테고리 (5개) -->
     <div id="vendor-menu-sound-group" style="padding:22px;display:grid;grid-template-columns:repeat(5,1fr);gap:12px">
@@ -24495,10 +24498,111 @@ window.__vendor = (function() {
     if (sysGroup)   sysGroup.style.display   = isSystem ? 'grid' : 'none';
     if (title) title.textContent = isSystem ? '시스템 사업부 거래처별 매출 분석' : '거래처별 매출 분석';
     if (subtitle) subtitle.textContent = isSystem ? '분석할 시스템 카테고리(6개)를 선택하세요' : '분석할 카테고리를 선택하세요';
+    // 거래처 목록 엑셀 출력 버튼 — 사운드 사업부 모달에서만 노출
+    var expBtn = document.getElementById('vendor-menu-export-btn');
+    if (expBtn) expBtn.style.display = isSystem ? 'none' : 'flex';
     document.getElementById('vendor-menu-overlay').style.display = 'flex';
   }
   function closeMenu() {
     document.getElementById('vendor-menu-overlay').style.display = 'none';
+  }
+
+  // ── 거래처 목록 엑셀 출력 (사운드 전 카테고리 · 읽기 전용) ──
+  //   · 카테고리별 (category, vendor_name) 단위 — 여러 카테고리에 있는 거래처는 각각 한 줄씩
+  //   · DB 쓰기 없음. 데이터 미로드 시 fetchAll 로 읽기만 수행
+  var _SOUND_CAT_ORDER = ['needle','blanket_paid','blanket_free','cmo','new_customer','buyout','custom','youtube','song','fee'];
+  var _SOUND_CAT_LABEL = {
+    needle:'NEEDLE', blanket_paid:'유료 BLANKET', blanket_free:'무료 BLANKET', cmo:'CMO 매출',
+    new_customer:'신규 고객', buyout:'Buyout', custom:'Custom/디지털', youtube:'Youtube', song:'선곡료', fee:'협회 수수료'
+  };
+  function _loadExcelJsV(){
+    if (window.ExcelJS) return Promise.resolve(window.ExcelJS);
+    return new Promise(function(res, rej){
+      var s = document.createElement('script');
+      s.src = 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';
+      s.onload = function(){ res(window.ExcelJS); };
+      s.onerror = function(){ rej(new Error('ExcelJS CDN 로드 실패')); };
+      document.head.appendChild(s);
+    });
+  }
+  function exportVendorListExcel(){
+    _toast('엑셀 생성 중...');
+    var ready = (_state.rows && _state.rows.length) ? Promise.resolve() : fetchAll();
+    Promise.all([_loadExcelJsV(), ready]).then(function(arr){
+      var XLS = arr[0];
+      var map = {};
+      (_state.rows || []).forEach(function(r){
+        if (!r || _CAT_DEPT[r.category] !== 'sound') return;
+        var name = (r.vendor_name || '').trim();
+        if (!name) return;
+        var k = r.category + '\u0001' + name;
+        var v = map[k] || (map[k] = { cat: r.category, name: name, manager: '', source: '' });
+        if (r.extra) {
+          if (r.extra.manager && !v.manager) v.manager = r.extra.manager;
+          if (r.extra.source  && !v.source)  v.source  = r.extra.source;
+        }
+      });
+      var list = Object.keys(map).map(function(k){ return map[k]; });
+      if (!list.length) { _toast('출력할 거래처가 없습니다'); return; }
+      // 담당자 폴백: 카테고리 내 미지정 시 전체 행에서 보정 (목록 화면과 동일 규칙)
+      list.forEach(function(v){ if (!v.manager) v.manager = _getVendorManager(v.name) || ''; });
+      list.sort(function(a, b){
+        var ca = _SOUND_CAT_ORDER.indexOf(a.cat), cb = _SOUND_CAT_ORDER.indexOf(b.cat);
+        if (ca !== cb) return ca - cb;
+        return a.name.localeCompare(b.name, 'ko');
+      });
+      var today = new Date();
+      var ymd = today.getFullYear() + '-' + String(today.getMonth()+1).padStart(2,'0') + '-' + String(today.getDate()).padStart(2,'0');
+      var wb = new XLS.Workbook();
+      var ws = wb.addWorksheet('거래처 목록');
+      ws.views = [{ state:'frozen', ySplit:2 }];
+      [6, 16, 40, 18, 22].forEach(function(w, i){ ws.getColumn(i+1).width = w; });
+      // 제목 (1행)
+      ws.mergeCells('A1:E1');
+      var tc = ws.getCell('A1');
+      tc.value = '거래처별 매출 분석 — 거래처 목록 (' + ymd + ' 기준, 총 ' + list.length + '건)';
+      tc.font = { size: 13, bold: true };
+      tc.alignment = { vertical: 'middle', horizontal: 'left' };
+      ws.getRow(1).height = 26;
+      // 머리글 (2행)
+      var thin = { style:'thin', color:{argb:'FFB6C2D4'} };
+      var bAll = { top:thin, bottom:thin, left:thin, right:thin };
+      ['NO','카테고리','거래처명','담당자','매출 발생처'].forEach(function(h, i){
+        var c = ws.getRow(2).getCell(i+1);
+        c.value = h;
+        c.font = { size: 11, bold: true };
+        c.fill = { type:'pattern', pattern:'solid', fgColor:{argb:'FFDBEAFE'} };
+        c.alignment = { vertical:'middle', horizontal:'center' };
+        c.border = bAll;
+      });
+      ws.getRow(2).height = 22;
+      // 데이터
+      list.forEach(function(v, i){
+        var row = ws.getRow(3 + i);
+        var vals = [i + 1, _SOUND_CAT_LABEL[v.cat] || v.cat, v.name, v.manager, v.source];
+        vals.forEach(function(val, ci){
+          var c = row.getCell(ci + 1);
+          c.value = val;
+          c.font = { size: 10.5 };
+          c.alignment = { vertical:'middle', horizontal: (ci === 2 || ci === 4) ? 'left' : 'center', indent: (ci === 2 || ci === 4) ? 1 : 0 };
+          c.border = bAll;
+        });
+        row.height = 20;
+      });
+      return wb.xlsx.writeBuffer().then(function(buf){
+        var blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = '거래처별_매출분석_거래처목록_' + ymd.replace(/-/g, '') + '.xlsx';
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+        _toast('엑셀 다운로드 완료 — 총 ' + list.length + '건');
+      });
+    }).catch(function(e){
+      console.error('vendor list excel export error', e);
+      _toast('엑셀 생성에 실패했습니다');
+    });
   }
 
   function pickCat(cat) {
@@ -27654,6 +27758,7 @@ window.__vendor = (function() {
     _state: _state,
     openMenu: openMenu,
     closeMenu: closeMenu,
+    exportVendorListExcel: exportVendorListExcel,
     pickCat: pickCat,
     closePanel: closePanel,
     render: render,
